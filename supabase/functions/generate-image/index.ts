@@ -32,7 +32,6 @@ function aspectToFalImageSize(ratio: string): string | { width: number; height: 
     "21:9": "landscape_16_9",
   };
 
-  // Also support user's mapping from the provided code snippet
   const userMap: Record<string, { width: number; height: number }> = {
     'square': { width: 1024, height: 1024 },
     'portrait': { width: 768, height: 1024 },
@@ -120,14 +119,13 @@ Deno.serve(async (req: Request) => {
     }
 
     // STEP 1: NSFW Detection (BEFORE API call)
-    console.log('🔍 Checking prompt for NSFW content...');
+    console.log(`🔍 Checking prompt: "${prompt.substring(0, 50)}..."`);
     const nsfwCheck = detectNSFWCombined(String(prompt), negative_prompt ? String(negative_prompt) : undefined);
 
     if (nsfwCheck.isNSFW) {
-      console.log('🚫 NSFW content detected!', nsfwCheck);
+      console.log('🚫 NSFW content detected in pre-flight check!', nsfwCheck);
       const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
 
-      // Log the attempt in database
       await supabase.from('nsfw_attempts').insert({
         user_id: user.id,
         prompt: String(prompt).slice(0, 2000),
@@ -298,6 +296,7 @@ Deno.serve(async (req: Request) => {
       });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
+      console.error('Fal.ai error:', msg);
       await supabase
         .from("generations")
         .update({ status: "failed", error_message: msg.slice(0, 500) })
@@ -313,10 +312,15 @@ Deno.serve(async (req: Request) => {
 
     const falPayload = falResult.data ? falResult.data : falResult;
     const rawImages = falPayload.images || [];
-    const nsfwFromPayload = falPayload.has_nsfw_concepts;
-    const hasImageLevelNsfw = Array.isArray(rawImages) && rawImages.some((img: any) => img.has_nsfw_concept === true || img.has_nsfw_concepts === true);
     
-    if ((Array.isArray(nsfwFromPayload) && nsfwFromPayload.some(Boolean)) || hasImageLevelNsfw) {
+    // Improved NSFW concepts check
+    const nsfwFlag = falPayload.has_nsfw_concepts;
+    const hasImageLevelNsfw = Array.isArray(rawImages) && rawImages.some((img: any) =>
+      img.has_nsfw_concept === true || img.has_nsfw_concepts === true
+    );
+    const nsfwDetected = Array.isArray(nsfwFlag) ? nsfwFlag.some(Boolean) : (!!nsfwFlag);
+
+    if (nsfwDetected || hasImageLevelNsfw) {
       console.log('🚫 NSFW output detected by fal.ai safety checker');
       const ip = req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ?? "unknown";
       await supabase.from("nsfw_attempts").insert({
@@ -334,7 +338,7 @@ Deno.serve(async (req: Request) => {
       return new Response(
         JSON.stringify({
           error: "Content Policy Violation",
-          message: "Generated content was blocked by safety checks.",
+          message: "The generated content was flagged as inappropriate and blocked by our safety policy.",
           code: "NSFW_OUTPUT",
         }),
         { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
@@ -378,7 +382,6 @@ Deno.serve(async (req: Request) => {
         continue;
       }
 
-      // Using public URL if possible, or signed URL
       const { data: urlData } = supabase.storage.from('generated-images').getPublicUrl(filePath);
 
       uploaded.push({
@@ -419,11 +422,8 @@ Deno.serve(async (req: Request) => {
 
     if (creditError) {
       console.error('Credit deduction error:', creditError);
-      // We don't fail the whole request if credit deduction fails here since images are already generated
-      // but in production we might want more robust handling.
     }
 
-    // STEP 10: Return response
     return new Response(
       JSON.stringify({
         success: true,
@@ -438,12 +438,20 @@ Deno.serve(async (req: Request) => {
     );
 
   } catch (error) {
-    console.error("Generation error:", error);
+    console.error("Internal generation error:", error);
+
+    // Determine appropriate status code
+    let status = 500;
+    const msg = error.message || 'An unexpected error occurred';
+
+    if (msg.includes("Insufficient credits")) status = 402;
+    if (msg.includes("NSFW") || msg.includes("Content Policy")) status = 400;
+
     return new Response(JSON.stringify({
-      error: "Internal server error",
-      message: error.message || 'An unexpected error occurred'
+      error: "Generation failed",
+      message: msg
     }), {
-      status: 500,
+      status,
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
   }

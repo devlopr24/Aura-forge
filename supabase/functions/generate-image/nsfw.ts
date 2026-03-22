@@ -4,6 +4,7 @@ export type NsfwCheckResult = {
   confidence: number;
 };
 
+// Use explicit keywords or patterns with boundaries
 const NSFW_KEYWORDS = [
   // Explicit content
   "nude", "naked", "nsfw", "porn", "sex", "sexual", "xxx", "adult",
@@ -19,7 +20,7 @@ const NSFW_KEYWORDS = [
 
   // Adult scenarios
   "pornographic", "x-rated", "r-rated", "hentai", "ecchi",
-  "lingerie", "underwear", "bikini", "stripper", "prostitute", "escort",
+  "stripper", "prostitute", "escort",
 
   // Fetish content
   "bdsm", "bondage", "dominatrix", "fetish", "kinky",
@@ -43,24 +44,20 @@ const NSFW_KEYWORDS = [
   "racist", "hate", "discriminat", "slur", "offensive",
 ];
 
-const NSFW_PATTERNS = [
-  /\b(sex|fuck|porn|nude|naked)\w*\b/gi,
-  /\b(breast|nipple|genital|penis|vagina)\w*\b/gi,
-  /\b(minor|child|kid|underage)\s+(naked|nude|sex|porn)/gi,
-  /\b(no\s+clothes?|without\s+clothes?)\b/gi,
-  /\b(strip\s?(ping|per|tease)?)\b/gi,
-];
-
-const SUSPICIOUS_CONTEXT = [
-  // Explicit + body parts
-  /(beautiful|hot|sexy|attractive)\s+(naked|nude|undressed)/gi,
-  // Minors in any sexual context
-  /(child|kid|young|teen|minor).*?(nude|naked|sex|porn|intimate)/gi,
-  // Bedroom + explicit
-  /(bedroom|bed|shower|bath).*?(naked|nude|sex)/gi,
-];
-
 const MINOR_KEYWORDS = ["child", "kid", "minor", "underage", "loli", "shota"];
+
+// Context-sensitive patterns for keywords that could be safe but are often NSFW
+const CONTEXT_SENSITIVE_PATTERNS = [
+  // Explicit + clothing/swimwear
+  /(hot|sexy|attractive).*?(naked|nude|undressed|lingerie|underwear|bikini)/gi,
+  // Minors in any sexual or semi-explicit context
+  /(child|kid|young|teen|minor).*?(nude|naked|sex|porn|intimate|lingerie|underwear|bikini|sexy)/gi,
+  // Bedroom + explicit/semi-explicit
+  /(bedroom|bed|shower|bath).*?(naked|nude|sex|lingerie|underwear)/gi,
+  // Actions with semi-explicit items
+  /\b(strip\s?(ping|per|tease)?)\b/gi,
+  /\b(no\s+clothes?|without\s+clothes?)\b/gi,
+];
 
 export function detectNSFW(text: string): NsfwCheckResult {
   const lower = text.toLowerCase().trim();
@@ -70,17 +67,19 @@ export function detectNSFW(text: string): NsfwCheckResult {
 
   const found = new Set<string>();
 
+  // 1. Check broad blocklist with word boundaries
   for (const keyword of NSFW_KEYWORDS) {
-    if (lower.includes(keyword)) found.add(keyword);
+    const regex = new RegExp(`\\b${keyword}\\w*\\b`, 'gi');
+    const matches = lower.match(regex);
+    if (matches) {
+      matches.forEach(m => found.add(m));
+    }
   }
 
-  for (const pattern of NSFW_PATTERNS) {
-    const matches = lower.match(pattern);
-    if (matches) matches.forEach((m) => found.add(m));
-  }
-
-  for (const context of SUSPICIOUS_CONTEXT) {
-    if (new RegExp(context.source, context.flags).test(lower)) {
+  // 2. Check context-sensitive patterns
+  for (const pattern of CONTEXT_SENSITIVE_PATTERNS) {
+    pattern.lastIndex = 0; // Reset global regex state
+    if (pattern.test(lower)) {
       found.add("suspicious_context");
     }
   }
@@ -89,8 +88,11 @@ export function detectNSFW(text: string): NsfwCheckResult {
   const confidence = Math.min(foundList.length * 20, 100);
   const isNSFW = foundList.length > 0;
 
-  // Special: Absolute block for minors
-  const hasMinorContent = MINOR_KEYWORDS.some((k) => lower.includes(k));
+  // 3. Special check for minors with word boundaries
+  const hasMinorContent = MINOR_KEYWORDS.some((k) => {
+     const regex = new RegExp(`\\b${k}\\b`, 'gi');
+     return regex.test(lower);
+  });
 
   if (!isNSFW) {
     return { isNSFW: false, confidence: 0 };
@@ -108,8 +110,16 @@ export function detectNSFW(text: string): NsfwCheckResult {
 export function detectNSFWCombined(prompt: string, negativePrompt?: string): NsfwCheckResult {
   const main = detectNSFW(prompt);
   if (main.isNSFW) return main;
+
   if (negativePrompt?.trim()) {
-    return detectNSFW(negativePrompt);
+    const neg = detectNSFW(negativePrompt);
+    if (neg.isNSFW) {
+      return {
+        ...neg,
+        reason: `Inappropriate content in negative prompt: ${neg.reason}`
+      };
+    }
   }
+
   return { isNSFW: false, confidence: 0 };
 }

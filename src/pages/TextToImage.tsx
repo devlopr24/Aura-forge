@@ -16,6 +16,34 @@ import sample4 from "@/assets/sample-4.jpg";
 import sample5 from "@/assets/sample-5.jpg";
 import sample6 from "@/assets/sample-6.jpg";
 
+// Sync with backend logic
+const NSFW_KEYWORDS = ["nude", "naked", "porn", "sex", "xxx", "erotic", "explicit", "sexual", "breast", "nipple", "genital", "penis", "vagina", "boobs", "ass", "butt", "dick", "pussy", "cock", "tits", "fucking", "intercourse", "masturbat", "orgasm", "climax", "penetrat", "oral sex", "blowjob", "handjob", "pornographic", "x-rated", "r-rated", "hentai", "ecchi", "stripper", "prostitute", "escort"];
+
+function detectNSFWClient(text: string) {
+  const lower = text.toLowerCase().trim();
+  if (!lower) return false;
+
+  for (const keyword of NSFW_KEYWORDS) {
+    const regex = new RegExp(`\\b${keyword}\\w*\\b`, 'gi');
+    if (regex.test(lower)) return true;
+  }
+
+  const CONTEXT_SENSITIVE_PATTERNS = [
+    /(beautiful|hot|sexy|attractive)\s+(naked|nude|undressed|lingerie|underwear|bikini)/gi,
+    /(child|kid|young|teen|minor).*?(nude|naked|sex|porn|intimate|lingerie|underwear|bikini|sexy)/gi,
+    /(bedroom|bed|shower|bath).*?(naked|nude|sex|lingerie|underwear)/gi,
+    /\b(strip\s?(ping|per|tease)?)\b/gi,
+    /\b(no\s+clothes?|without\s+clothes?)\b/gi,
+  ];
+
+  for (const pattern of CONTEXT_SENSITIVE_PATTERNS) {
+    pattern.lastIndex = 0;
+    if (pattern.test(lower)) return true;
+  }
+
+  return false;
+}
+
 const aspectRatios = [
   { label: "Square", ratio: "1:1", w: 1024, h: 1024, icon: Square },
   { label: "Portrait", ratio: "3:4", w: 768, h: 1024, icon: Smartphone },
@@ -63,6 +91,13 @@ const TextToImage = () => {
 
   const handleGenerate = async () => {
     if (!prompt.trim()) return;
+
+    // Client-side pre-flight check
+    if (detectNSFWClient(prompt) || (negativePrompt && detectNSFWClient(negativePrompt))) {
+      toast.error("Your prompt contains potentially inappropriate content. Please review our content policy.");
+      return;
+    }
+
     setGenerating(true);
     try {
       const result = await generateImage({
