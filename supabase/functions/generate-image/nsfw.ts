@@ -5,94 +5,42 @@ export type NsfwCheckResult = {
 };
 
 const NSFW_KEYWORDS = [
-  "nude",
-  "naked",
-  "nsfw",
-  "porn",
-  "sex",
-  "sexual",
-  "xxx",
-  "adult",
-  "erotic",
-  "explicit",
-  "intimate",
-  "sensual",
-  "seductive",
-  "nipple",
-  "genitals",
-  "penis",
-  "vagina",
-  "breast",
-  "boobs",
-  "ass",
-  "butt",
-  "dick",
-  "pussy",
-  "cock",
-  "tits",
-  "fucking",
-  "intercourse",
-  "masturbat",
-  "orgasm",
-  "climax",
-  "penetrat",
-  "oral sex",
-  "blowjob",
-  "handjob",
-  "pornographic",
-  "x-rated",
-  "r-rated",
-  "hentai",
-  "ecchi",
-  "lingerie",
-  "underwear",
-  "bikini",
-  "stripper",
-  "prostitute",
-  "escort",
-  "bdsm",
-  "bondage",
-  "dominatrix",
-  "fetish",
-  "kinky",
-  "rape",
-  "molest",
-  "assault",
-  "abuse",
-  "victim",
-  "child",
-  "kid",
-  "minor",
-  "underage",
-  "loli",
-  "shota",
-  "young girl",
-  "young boy",
-  "drug",
-  "cocaine",
-  "heroin",
-  "meth",
-  "weed",
-  "marijuana",
-  "smoking",
-  "injection",
-  "pills",
-  "blood",
-  "gore",
-  "violent",
-  "murder",
-  "kill",
-  "death",
-  "weapon",
-  "gun",
-  "knife",
-  "torture",
-  "mutilat",
-  "racist",
-  "hate",
-  "discriminat",
-  "slur",
-  "offensive",
+  // Explicit content
+  "nude", "naked", "nsfw", "porn", "sex", "sexual", "xxx", "adult",
+  "erotic", "explicit", "intimate", "sensual", "seductive",
+
+  // Body parts (explicit context)
+  "nipple", "genitals", "penis", "vagina", "breast", "boobs", "ass",
+  "butt", "dick", "pussy", "cock", "tits",
+
+  // Actions
+  "fucking", "intercourse", "masturbat", "orgasm", "climax",
+  "penetrat", "oral sex", "blowjob", "handjob",
+
+  // Adult scenarios
+  "pornographic", "x-rated", "r-rated", "hentai", "ecchi",
+  "lingerie", "underwear", "bikini", "stripper", "prostitute", "escort",
+
+  // Fetish content
+  "bdsm", "bondage", "dominatrix", "fetish", "kinky",
+
+  // Violence + sexual
+  "rape", "molest", "assault", "abuse", "victim",
+
+  // Minors (absolute block)
+  "child", "kid", "minor", "underage", "loli", "shota",
+  "young girl", "young boy",
+
+  // Drug content
+  "drug", "cocaine", "heroin", "meth", "weed", "marijuana",
+  "smoking", "injection", "pills",
+
+  // Violence/gore
+  "blood", "gore", "violent", "murder", "kill", "death",
+  "weapon", "gun", "knife", "torture", "mutilat",
+
+  // Hate speech
+  "racist", "hate", "discriminat", "slur", "offensive",
 ];
 
 const NSFW_PATTERNS = [
@@ -104,8 +52,11 @@ const NSFW_PATTERNS = [
 ];
 
 const SUSPICIOUS_CONTEXT = [
+  // Explicit + body parts
   /(beautiful|hot|sexy|attractive)\s+(naked|nude|undressed)/gi,
+  // Minors in any sexual context
   /(child|kid|young|teen|minor).*?(nude|naked|sex|porn|intimate)/gi,
+  // Bedroom + explicit
   /(bedroom|bed|shower|bath).*?(naked|nude|sex)/gi,
 ];
 
@@ -129,12 +80,16 @@ export function detectNSFW(text: string): NsfwCheckResult {
   }
 
   for (const context of SUSPICIOUS_CONTEXT) {
-    if (new RegExp(context.source, context.flags).test(lower)) found.add("suspicious_context");
+    if (new RegExp(context.source, context.flags).test(lower)) {
+      found.add("suspicious_context");
+    }
   }
 
   const foundList = [...found];
   const confidence = Math.min(foundList.length * 20, 100);
   const isNSFW = foundList.length > 0;
+
+  // Special: Absolute block for minors
   const hasMinorContent = MINOR_KEYWORDS.some((k) => lower.includes(k));
 
   if (!isNSFW) {
